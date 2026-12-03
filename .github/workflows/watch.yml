@@ -1,0 +1,42 @@
+name: Παρακολούθηση αποδόσεων
+
+on:
+  schedule:
+    # Κάθε 30 λεπτά (στο :07 και στο :37, ώρα UTC). Το GitHub μπορεί να καθυστερήσει λίγα λεπτά.
+    - cron: "7,37 * * * *"
+  workflow_dispatch: {}   # κουμπί «Run workflow» για χειροκίνητη εκτέλεση
+
+permissions:
+  contents: read
+
+concurrency:
+  group: odds-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      # Η «μνήμη» από το προηγούμενο run (τιμές αναφοράς, ειδοποιήσεις που στάλθηκαν).
+      - name: Φόρτωση κατάστασης
+        uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: odds-state-${{ github.run_id }}
+          restore-keys: odds-state-
+
+      - name: Εκτέλεση
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python3 -m odds_watch.main
+
+      - name: Αποθήκευση κατάστασης
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: state
+          key: odds-state-${{ github.run_id }}
