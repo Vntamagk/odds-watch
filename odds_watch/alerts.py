@@ -77,11 +77,15 @@ def value_message(m, ev):
     )
 
 
+def qualifies(ev):
+    """True αν η αξιολόγηση περνάει όλα τα όρια του επιπέδου 1."""
+    return bool(ev) and not ev["excluded"] and ev["edge"] >= config.VALUE_MIN_EDGE \
+        and config.VALUE_MIN_ODDS <= ev["odds"] <= config.VALUE_MAX_ODDS
+
+
 def detect_value(m, ev, sent):
     """Επιστρέφει μήνυμα αν το ματς έχει value που δεν έχουμε ήδη στείλει."""
-    if not ev or ev["excluded"]:
-        return None
-    if ev["edge"] < config.VALUE_MIN_EDGE or not (config.VALUE_MIN_ODDS <= ev["odds"] <= config.VALUE_MAX_ODDS):
+    if not qualifies(ev):
         return None
     key = f"{m['id']}:{SELECTIONS[ev['pick']]}"
     prev = sent.get(key)

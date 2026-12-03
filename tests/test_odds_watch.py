@@ -1,7 +1,7 @@
 import datetime as dt
 import unittest
 
-from odds_watch import alerts, config, espn, model
+from odds_watch import alerts, config, espn, journal, model
 
 
 def match(**kw):
@@ -45,11 +45,12 @@ class TestPoisson(unittest.TestCase):
         self.assertIsNone(model.match_team("Real Zaragoza", teams))
 
     def test_evaluate_and_exclusions(self):
-        rows = [["Tottenham", "Fulham", 2, 0]] * 6 + [["Fulham", "Tottenham", 1, 1]] * 6
+        n = config.POISSON_MIN_GAMES
+        rows = [["Tottenham", "Fulham", 2, 0]] * n + [["Fulham", "Tottenham", 1, 1]] * n
         ev = model.evaluate(match(), rows)
         self.assertEqual(ev["teams"], ("Tottenham", "Fulham"))
         self.assertAlmostEqual(sum(ev["blend"]), 1.0)
-        few = model.evaluate(match(), rows[:2] + rows[6:8])
+        few = model.evaluate(match(), rows[:n - 1] + rows[n:2 * n - 1])
         self.assertIn("λίγοι αγώνες", few["excluded"])
 
 
@@ -83,6 +84,57 @@ class TestAlerts(unittest.TestCase):
         self.assertIsNone(alerts.detect_value(match(), ev, sent))
         self.assertIsNone(alerts.detect_value(match(), dict(ev, excluded=["x"]), {}))
         self.assertIsNone(alerts.detect_value(match(), dict(ev, edge=config.VALUE_MIN_EDGE / 2), {}))
+
+
+EV = {"pick": 2, "odds": 4.6, "edge": 0.088, "min_odds": 4.39}
+T0 = "2026-12-03T10:00:00+00:00"
+
+
+class TestJournal(unittest.TestCase):
+    def test_confirm_reject_and_no_repeat(self):
+        log = {}
+        journal.record(log, match(), EV, T0)
+        self.assertEqual(journal.track(log, [match(a=4.55)], T0), [])        # −1%: τίποτα
+        msgs = journal.track(log, [match(a=4.40)], T0)                        # −4%: επιβεβαίωση
+        self.assertEqual(len(msgs), 1)
+        self.assertIn("Επιβεβαίωση", msgs[0])
+        self.assertEqual(journal.track(log, [match(a=4.30)], T0), [])        # ίδιο σήμα: όχι ξανά
+        msgs = journal.track(log, [match(a=4.80)], T0)                        # +4%: διαφωνία
+        self.assertIn("διαφωνεί", msgs[0])
+        self.assertEqual(log["1:2"]["signal"], journal.REJECTED)
+
+    def test_record_keeps_first_alert(self):
+        log = {}
+        journal.record(log, match(), EV, T0)
+        journal.record(log, match(), dict(EV, odds=5.0, edge=0.12), T0)
+        self.assertEqual(log["1:2"]["odds"], 4.6)
+
+    def test_closing_and_clv(self):
+        log = {}
+        journal.record(log, match(), EV, T0)
+        journal.track(log, [match(a=4.00)], T0)
+        journal.close(log, dt.datetime(2026, 12, 4, 19, 0, tzinfo=dt.timezone.utc))  # πριν τη σέντρα
+        self.assertIsNone(log["1:2"]["closing"])
+        after = dt.datetime(2026, 12, 4, 21, 0, tzinfo=dt.timezone.utc)
+        journal.close(log, after)
+        self.assertEqual(log["1:2"]["closing"], 4.00)
+        self.assertAlmostEqual(log["1:2"]["clv"], 0.15)
+        text = journal.report(log, after)
+        self.assertIn("μέσο CLV +15.0%", text)
+        self.assertIn("Επιβεβαιωμένα: 1", text)
+
+    def test_report_once_per_week(self):
+        state = {}
+        monday = dt.datetime(2026, 12, 7, 9, 0, tzinfo=dt.timezone.utc)  # 11:00 Αθήνα
+        self.assertFalse(journal.report_due(state, monday - dt.timedelta(hours=2)))  # 09:00 Αθήνα
+        self.assertTrue(journal.report_due(state, monday))
+        self.assertFalse(journal.report_due(state, monday + dt.timedelta(minutes=15)))
+        self.assertFalse(journal.report_due({}, monday + dt.timedelta(days=1)))
+
+    def test_prune_keeps_two_weeks(self):
+        log = {"a": {"kickoff": "2026-12-01T20:00:00+00:00"}, "b": {"kickoff": "2026-11-10T20:00:00+00:00"}}
+        kept = journal.prune(log, dt.datetime(2026, 12, 7, tzinfo=dt.timezone.utc))
+        self.assertEqual(list(kept), ["a"])
 
 
 if __name__ == "__main__":

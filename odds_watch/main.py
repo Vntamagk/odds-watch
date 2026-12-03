@@ -5,7 +5,7 @@ import os
 import pathlib
 import sys
 
-from . import alerts, config, espn, model, notify
+from . import alerts, config, espn, journal, model, notify
 
 STATE_FILE = pathlib.Path(os.environ.get("ODDS_WATCH_STATE", "state/state.json"))
 
@@ -65,6 +65,7 @@ def run(now=None):
                 and now < dt.datetime.fromisoformat(m["kickoff"]) <= horizon]
     baselines = prune(state.get("baselines", {}), now)
     sent = prune(state.get("value_sent", {}), now)
+    log = journal.prune(state.get("journal", {}), now)
     messages = alerts.detect_moves(upcoming, baselines, now.isoformat())
 
     season = model.season_code(now.date())
@@ -79,15 +80,27 @@ def run(now=None):
         msg = alerts.detect_value(m, ev, sent)
         if msg:
             messages.append(msg)
+        if alerts.qualifies(ev):
+            # Και όσα είχαν σταλεί πριν υπάρξει το ημερολόγιο (η record δεν γράφει διπλά).
+            journal.record(log, m, ev, now.isoformat())
 
-    state["baselines"], state["value_sent"] = baselines, sent
+    # Επίπεδο 2: σήμα αγοράς για τις ειδοποιήσεις που έχουμε ήδη στείλει.
+    messages += journal.track(log, upcoming, now.isoformat())
+    # Επίπεδο 3: απόδοση κλεισίματος / CLV και εβδομαδιαία αναφορά.
+    journal.close(log, now)
+    if os.environ.get("FORCE_REPORT") == "true" or journal.report_due(state, now):
+        messages.append(journal.report(log, now))
+
+    state["baselines"], state["value_sent"], state["journal"] = baselines, sent, log
     state["last_run"] = now.isoformat()
     save_state(state)
     delivered = notify.send(messages)
 
     summary = (f"Ματς με αποδόσεις στις επόμενες {config.HORIZON_HOURS} ώρες: {len(upcoming)}\n"
                f"Αξιολογήθηκαν με Poisson: {evaluated}\n"
-               f"Ειδοποιήσεις: {len(messages)} (μηνύματα Telegram: {delivered})")
+               f"Ειδοποιήσεις: {len(messages)} (μηνύματα Telegram: {delivered})\n"
+               f"Ημερολόγιο: {len(log)} ειδοποιήσεις value, "
+               f"{sum(e['closing'] is not None for e in log.values())} με απόδοση κλεισίματος")
     print(summary)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:

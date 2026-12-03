@@ -2,9 +2,14 @@ name: Παρακολούθηση αποδόσεων
 
 on:
   schedule:
-    # Κάθε 30 λεπτά (στο :07 και στο :37, ώρα UTC). Το GitHub μπορεί να καθυστερήσει λίγα λεπτά.
-    - cron: "7,37 * * * *"
-  workflow_dispatch: {}   # κουμπί «Run workflow» για χειροκίνητη εκτέλεση
+    # Κάθε 15 λεπτά (στο :02, :17, :32, :47, ώρα UTC). Το GitHub μπορεί να καθυστερήσει λίγα λεπτά.
+    - cron: "2,17,32,47 * * * *"
+  workflow_dispatch:      # κουμπί «Run workflow» για χειροκίνητη εκτέλεση
+    inputs:
+      report:
+        description: "Στείλε τώρα και την εβδομαδιαία αναφορά CLV"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -32,6 +37,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          FORCE_REPORT: ${{ inputs.report }}
         run: python3 -m odds_watch.main
 
       - name: Αποθήκευση κατάστασης
