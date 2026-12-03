@@ -1,9 +1,8 @@
 name: Παρακολούθηση αποδόσεων
 
 on:
-  schedule:
-    # Κάθε 15 λεπτά (στο :02, :17, :32, :47, ώρα UTC). Το GitHub μπορεί να καθυστερήσει λίγα λεπτά
-    - cron: "2,17,32,47 * * * *"
+  # Το πρόγραμμα (κάθε 15 λεπτά) το τρέχει το cron-job.org, που καλεί το workflow_dispatch
+  # μέσω του API του GitHub. Το schedule του GitHub αφαιρέθηκε γιατί δεν ξεκινούσε.
   workflow_dispatch:      # κουμπί «Run workflow» για χειροκίνητη εκτέλεση
     inputs:
       report:
